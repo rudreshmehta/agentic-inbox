@@ -11,6 +11,7 @@
  *   queue()  — parse from R2, store in the mailbox DO (idempotent on the R2 key), mirror metadata
  *              to D1, then trigger the auto-draft agent.
  */
+import { getAgentByName } from "agents";
 import PostalMime from "postal-mime";
 import type { StoredAttachment } from "./lib/attachments";
 import { decideInboundMailbox } from "./lib/inbound-mailbox";
@@ -128,11 +129,13 @@ export async function storeInboundEmail(job: InboundJob, env: Env, ctx: Executio
 		thread_id: threadId, message_id: originalMessageId, raw_headers: JSON.stringify(parsedEmail.headers),
 	}, attachmentData);
 
-	const agentStub = env.EMAIL_AGENT.get(env.EMAIL_AGENT.idFromName(mailboxId));
-	ctx.waitUntil(agentStub.fetch(new Request("https://agents/onNewEmail", {
-		method: "POST", headers: { "Content-Type": "application/json" },
-		body: JSON.stringify({ mailboxId, emailId, sender, subject: parsedEmail.subject || "", threadId }),
-	})).catch((e) => console.error("Auto-draft trigger failed:", (e as Error).message)));
+	// getAgentByName sets the agent's name (partyserver room); a bare stub.fetch is rejected.
+	ctx.waitUntil(getAgentByName(env.EMAIL_AGENT, mailboxId)
+		.then((agent) => agent.fetch(new Request("https://agents/onNewEmail", {
+			method: "POST", headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ mailboxId, emailId, sender, subject: parsedEmail.subject || "", threadId }),
+		})))
+		.catch((e) => console.error("Auto-draft trigger failed:", (e as Error).message)));
 }
 
 export async function handleInboundQueue(batch: MessageBatch<InboundJob>, env: Env, ctx: ExecutionContext) {

@@ -95,12 +95,15 @@ test("received replies inherit stored local threads through real mailbox SQL", {
 		write: false,
 		format: "esm",
 		target: "es2022",
-		external: ["cloudflare:*"],
+		// The agent trigger pulls in `agents`, which needs Node built-ins (nodejs_compat in workerd).
+		external: ["cloudflare:*", "node:*"],
+		alias: { path: "node:path", crypto: "node:crypto" },
 	});
 	const runtime = new Miniflare({
 		modules: true,
 		script: bundle.outputFiles[0].text,
 		compatibilityDate: "2026-03-12",
+		compatibilityFlags: ["nodejs_compat"],
 		port: 0,
 		durableObjects: {
 			MAILBOX: { className: "TestMailbox", useSQLite: true },
