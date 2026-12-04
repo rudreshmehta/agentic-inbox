@@ -54,7 +54,14 @@ export async function acceptInboundEmail(message: ForwardableEmailMessage, env: 
 	// Enqueue even when the object already existed: a previous attempt may have died before this line.
 	await env.INBOUND_QUEUE.send({ key, mailboxId } satisfies InboundJob);
 
-	if (env.BACKUP_FORWARD_TO) await message.forward(env.BACKUP_FORWARD_TO);
+	// The mail is already safe in R2 + queue; a failed backup copy must not make the sender retry.
+	if (env.BACKUP_FORWARD_TO) {
+		try {
+			await message.forward(env.BACKUP_FORWARD_TO);
+		} catch (e) {
+			console.error("Backup forward failed:", (e as Error).message);
+		}
+	}
 }
 
 export async function storeInboundEmail(job: InboundJob, env: Env, ctx: ExecutionContext) {
