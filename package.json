@@ -5,7 +5,12 @@
 	"type": "module",
 	"cloudflare": {
 		"label": "Agentic Inbox",
-		"products": ["Workers", "Durable Objects", "R2", "Workers AI"],
+		"products": [
+			"Workers",
+			"Durable Objects",
+			"R2",
+			"Workers AI"
+		],
 		"bindings": {
 			"DOMAINS": {
 				"description": "Your domain with [Email Routing](https://developers.cloudflare.com/email-routing/) enabled (e.g. `example.com`). After deploying, create a catch-all Email Routing rule pointing to this Worker."
@@ -19,7 +24,7 @@
 		"dev": "react-router dev",
 		"preview": "npm run build && vite preview",
 		"typecheck": "npm run cf-typegen && react-router typegen && tsc -b",
-		"test": "node --experimental-strip-types --test workers/lib/inbound-mailbox.test.ts"
+		"test": "node --experimental-strip-types --test workers/lib/inbound-mailbox.test.ts workers/lib/access.test.ts tests/inbound-threading.test.mjs tests/resend.test.mjs"
 	},
 	"dependencies": {
 		"@cloudflare/ai-chat": "^0.1.8",
@@ -48,6 +53,7 @@
 		"react-markdown": "^10.1.0",
 		"react-router": "^7.5.3",
 		"remark-gfm": "^4.0.1",
+		"svix": "^2.11.2",
 		"workers-ai-provider": "^3.1.2",
 		"zod": "^3.25.76",
 		"zustand": "^5.0.12"

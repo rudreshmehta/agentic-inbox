@@ -526,6 +526,15 @@ export class MailboxDO extends DurableObject<Env> {
 		return this.getEmail(id);
 	}
 
+	/** Replace our provisional Message-ID with the one Resend actually sent (from its webhook). */
+	async setMessageId(id: string, messageId: string) {
+		this.db
+			.update(schema.emails)
+			.set({ message_id: messageId })
+			.where(eq(schema.emails.id, id))
+			.run();
+	}
+
 	async markThreadRead(threadId: string) {
 		this.ctx.storage.sql.exec(
 			`UPDATE emails SET read = 1 WHERE thread_id = ? AND read = 0`,

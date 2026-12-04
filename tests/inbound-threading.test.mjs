@@ -4,13 +4,14 @@
 
 // Run with: node --test tests/inbound-threading.test.mjs
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { build } from "esbuild";
 import { Miniflare } from "miniflare";
 
 const fixture = `
-import { receiveEmail } from "./workers/index.ts";
+import { acceptInboundEmail, storeInboundEmail } from "./workers/inbound.ts";
 import { MailboxDO } from "./workers/durableObject/index.ts";
 import { DurableObject } from "cloudflare:workers";
 
@@ -45,10 +46,29 @@ export default {
     if (path === "/seed") {
       await stub.createEmail("inbox", await request.json(), []);
     }
+    if (path === "/migrate") {
+      for (const stmt of await request.json()) await env.DB.prepare(stmt).run();
+    }
     if (path === "/receive") {
       await env.BUCKET.put("mailboxes/" + mailbox + ".json", "{}");
       const raw = await request.arrayBuffer();
-      await receiveEmail({ raw: new Response(raw).body, rawSize: raw.byteLength }, env, ctx);
+      // Fake the Email Routing message and the queue, then run the consumer inline.
+      const jobs = [];
+      let rejected = null, forwardedTo = null;
+      const testEnv = { ...env, BACKUP_FORWARD_TO: "backup@example.org", INBOUND_QUEUE: { send: async (job) => { jobs.push(job); } } };
+      const messageId = /^Message-ID:[ 	]*(.+)$/im.exec(new TextDecoder().decode(raw))?.[1]?.trim();
+      await acceptInboundEmail({
+        to: request.headers.get("x-envelope-to") || mailbox,
+        from: "sender@example.net",
+        rawSize: raw.byteLength,
+        raw: new Response(raw).body,
+        headers: new Headers(messageId ? { "message-id": messageId } : {}),
+        setReject: (reason) => { rejected = reason; },
+        forward: async (to) => { forwardedTo = to; },
+      }, testEnv);
+      for (const job of jobs) await storeInboundEmail(job, testEnv, ctx);
+      const rows = await env.DB.prepare("SELECT * FROM messages").all();
+      return Response.json({ ...(await stub.snapshot()), rejected, forwardedTo, jobs, d1: rows.results });
     }
     return Response.json(await stub.snapshot());
   },
@@ -87,6 +107,7 @@ test("received replies inherit stored local threads through real mailbox SQL", {
 			EMAIL_AGENT: { className: "TestAgent", useSQLite: true },
 		},
 		r2Buckets: ["BUCKET"],
+		d1Databases: ["DB"],
 		durableObjectsPersist: false,
 		r2Persist: false,
 	});
@@ -97,6 +118,9 @@ test("received replies inherit stored local threads through real mailbox SQL", {
 		return response.json();
 	}
 	const receive = (raw) => request("/receive", raw);
+	const migration = readFileSync(new URL("../migrations/0001_init.sql", import.meta.url), "utf8")
+		.replace(/--.*$/gm, "").split(";").map((stmt) => stmt.trim()).filter(Boolean);
+	await request("/migrate", JSON.stringify(migration));
 	const lookup = (ids) => request("/lookup", JSON.stringify(ids));
 	const seed = (data) => request("/seed", JSON.stringify({
 		subject: "Seeded thread", sender: "sender@example.net", recipient: "inbox@example.com",
@@ -180,5 +204,25 @@ test("received replies inherit stored local threads through real mailbox SQL", {
 		assert.equal(await lookup([...Array.from({ length: 50 }, (_, i) => `unmatched-${i}@example.net`), "root@example.net"]), null);
 		const result = await request("/snapshot");
 		assert.ok(result.indexes.some((index) => index.name === "idx_emails_message_id"));
+	});
+
+	await t.test("mail Worker: unknown recipient → 550, nothing stored or queued", async () => {
+		const response = await runtime.dispatchFetch("http://localhost/receive", {
+			method: "POST", body: email("stranger@example.net"), headers: { "x-envelope-to": "nobody@example.com" },
+		});
+		const result = await response.json();
+		assert.match(result.rejected, /^550/);
+		assert.equal(result.jobs.length, 0);
+		assert.equal(result.forwardedTo, null);
+		assert.ok(!result.emails.some((row) => row.message_id === "stranger@example.net"));
+	});
+
+	await t.test("redelivery of the same Message-ID is stored once; backup copy forwarded; D1 mirrored", async () => {
+		const first = await receive(email("dup@example.net"));
+		const second = await receive(email("dup@example.net"));
+		assert.equal(first.forwardedTo, "backup@example.org");
+		assert.equal(second.jobs[0].key, first.jobs[0].key);
+		assert.equal(second.emails.filter((row) => row.message_id === "dup@example.net").length, 1);
+		assert.equal(second.d1.filter((row) => row.message_id === "dup@example.net" && row.direction === "in").length, 1);
 	});
 });

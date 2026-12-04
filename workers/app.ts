@@ -6,13 +6,14 @@ import { routeAgentRequest } from "agents";
 import { Hono } from "hono";
 import { jwtVerify, createRemoteJWKSet } from "jose";
 import { createRequestHandler } from "react-router";
-import { app as apiApp, receiveEmail } from "./index";
-import { EmailMCP } from "./mcp";
+import { app as apiApp } from "./index";
+import { acceptInboundEmail, handleInboundQueue, type InboundJob } from "./inbound";
+import { canAccessMailbox, DEV_USER } from "./lib/access";
+import { handleResendWebhook } from "./routes/resend-webhook";
 import type { Env } from "./types";
 
 export { MailboxDO } from "./durableObject";
 export { EmailAgent } from "./agent";
-export { EmailMCP } from "./mcp";
 
 declare module "react-router" {
 	export interface AppLoadContext {
@@ -40,12 +41,18 @@ function getAccessUrls(teamDomain: string) {
 }
 
 // Main app that wraps the API and adds React Router fallback
-const app = new Hono<{ Bindings: Env }>();
+const app = new Hono<{ Bindings: Env; Variables: { userEmail: string } }>();
+
+// Resend delivery webhooks: authenticated by Svix signature, so registered before the Access
+// middleware. The Cloudflare Access app needs a Bypass policy for this exact path.
+const RESEND_WEBHOOK_PATH = "/api/webhooks/resend";
+app.post(RESEND_WEBHOOK_PATH, handleResendWebhook);
 
 // Cloudflare Access JWT validation middleware (production only)
 app.use("*", async (c, next) => {
 	// Skip validation in development
 	if (import.meta.env.DEV) {
+		c.set("userEmail", DEV_USER);
 		return next();
 	}
 
@@ -67,27 +74,20 @@ app.use("*", async (c, next) => {
 	try {
 		const { issuer, certsUrl } = getAccessUrls(TEAM_DOMAIN);
 		const JWKS = createRemoteJWKSet(certsUrl);
-		await jwtVerify(token, JWKS, {
+		const { payload } = await jwtVerify(token, JWKS, {
 			issuer,
 			audience: POLICY_AUD,
 		});
+		if (typeof payload.email !== "string" || !payload.email) {
+			return c.text("Access token has no email claim", 403);
+		}
+		// Per-mailbox authorization uses this (see lib/access.ts and MAILBOX_ACCESS).
+		c.set("userEmail", payload.email.toLowerCase());
 	} catch {
 		return c.text("Invalid or expired Access token", 403);
 	}
 
-	// Authorization model note: once a teammate passes the shared Cloudflare
-	// Access policy, they can access all mailboxes in this app by design.
 	return next();
-});
-
-// MCP server endpoint — used by AI coding tools (ProtoAgent, Claude Code, Cursor, etc.)
-// Must be before API routes and React Router catch-all
-const mcpHandler = EmailMCP.serve("/mcp", { binding: "EMAIL_MCP" });
-app.all("/mcp", async (c) => {
-	return mcpHandler.fetch(c.req.raw, c.env, c.executionCtx as ExecutionContext);
-});
-app.all("/mcp/*", async (c) => {
-	return mcpHandler.fetch(c.req.raw, c.env, c.executionCtx as ExecutionContext);
 });
 
 // Mount the API routes
@@ -95,7 +95,15 @@ app.route("/", apiApp);
 
 // Agent WebSocket routing - must be before React Router catch-all
 app.all("/agents/*", async (c) => {
-	const response = await routeAgentRequest(c.req.raw, c.env);
+	// The agent instance name is the mailbox id; same rule as the HTTP API, for HTTP and WebSocket.
+	const guard = (_req: Request, lobby: { name: string }) =>
+		canAccessMailbox(c.env, c.var.userEmail, decodeURIComponent(lobby.name))
+			? undefined
+			: new Response("Forbidden", { status: 403 });
+	const response = await routeAgentRequest(c.req.raw, c.env, {
+		onBeforeConnect: guard,
+		onBeforeRequest: guard,
+	});
 	if (response) return response;
 	return c.text("Agent not found", 404);
 });
@@ -107,21 +115,18 @@ app.all("*", (c) => {
 	});
 });
 
-// Export the Hono app as the default export with an email handler
+// Export the Hono app with the inbound mail and queue handlers
 export default {
 	fetch: app.fetch,
-	async email(
-		event: ForwardableEmailMessage,
-		env: Env,
-		ctx: ExecutionContext,
-	) {
+	async email(message: ForwardableEmailMessage, env: Env) {
 		try {
-			await receiveEmail(event, env, ctx);
+			await acceptInboundEmail(message, env);
 		} catch (e) {
-			console.error("Failed to process incoming email:", (e as Error).message, (e as Error).stack);
-			// Re-throw so Cloudflare's email routing can retry delivery or bounce the message.
+			console.error("Failed to accept incoming email:", (e as Error).message, (e as Error).stack);
+			// Re-throw so the sending server gets a temporary failure and retries.
 			// Swallowing the error would silently drop the email.
 			throw e;
 		}
 	},
-};
+	queue: (batch: MessageBatch<InboundJob>, env: Env, ctx: ExecutionContext) => handleInboundQueue(batch, env, ctx),
+} satisfies ExportedHandler<Env, InboundJob>;

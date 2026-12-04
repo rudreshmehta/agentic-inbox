@@ -3,7 +3,7 @@
 //     https://opensource.org/licenses/Apache-2.0
 
 /**
- * Shared tool business logic for the Agent and MCP server.
+ * Tool business logic for the EmailAgent.
  *
  * Each function takes an `env: Env` (or a DO stub) and tool-specific params,
  * performs the business logic (DO calls, data fetching, formatting), and
@@ -21,13 +21,8 @@ import {
 	getFullThread,
 	buildQuotedReplyBlock,
 	textToHtml,
-	listMailboxes,
-	generateMessageId,
-	buildReferencesChain,
-	buildThreadingHeaders,
 } from "./email-helpers";
 import { verifyDraft } from "./ai";
-import { sendEmail } from "../email-sender";
 import { Folders } from "../../shared/folders";
 import type { Env } from "../types";
 
@@ -38,16 +33,6 @@ type MailboxSearchStub = {
 		folder?: string;
 	}) => Promise<unknown>;
 };
-
-type RateLimitStub = {
-	checkSendRateLimit: () => Promise<string | null>;
-};
-
-// ── list_mailboxes ─────────────────────────────────────────────────
-
-export async function toolListMailboxes(env: Env) {
-	return listMailboxes(env.BUCKET);
-}
 
 // ── list_emails ────────────────────────────────────────────────────
 
@@ -121,7 +106,6 @@ export async function toolDraftReply(
 	mailboxId: string,
 	params: {
 		originalEmailId: string;
-		to: string;
 		subject: string;
 		body: string;
 		isPlainText?: boolean;
@@ -132,6 +116,13 @@ export async function toolDraftReply(
 	| { error: string }
 > {
 	const stub = getMailboxStub(env, mailboxId);
+
+	// The recipient is set here, never by the model: a reply goes back to whoever wrote the
+	// original (or, for our own Sent mail, to its recipient). Stops injected "send to X" drafts.
+	const original = (await stub.getEmail(params.originalEmailId)) as EmailFull | null;
+	if (!original) return { error: "Original email not found" };
+	const to = (original.folder_id === Folders.SENT ? original.recipient : original.sender) || "";
+	if (!to) return { error: "Original email has no address to reply to" };
 
 	// Verify/sanitize if requested
 	let processedBody = params.body.trim();
@@ -150,18 +141,14 @@ export async function toolDraftReply(
 
 	const draftId = crypto.randomUUID();
 
-	// Get the original email for thread_id and quoted text
-	const original = (await stub.getEmail(params.originalEmailId)) as EmailFull | null;
-	const threadId = original?.thread_id || params.originalEmailId;
+	const threadId = original.thread_id || params.originalEmailId;
 
 	// Append quoted original message
-	const quotedBlock = original
-		? buildQuotedReplyBlock({
-				date: original.date,
-				sender: original.sender || params.to,
-				body: original.body ?? undefined,
-			})
-		: "";
+	const quotedBlock = buildQuotedReplyBlock({
+		date: original.date,
+		sender: original.sender || to,
+		body: original.body ?? undefined,
+	});
 	const bodyHtml = processedBody + quotedBlock;
 
 	await stub.createEmail(
@@ -170,7 +157,7 @@ export async function toolDraftReply(
 			id: draftId,
 			subject: params.subject,
 			sender: mailboxId.toLowerCase(),
-			recipient: params.to.toLowerCase(),
+			recipient: to.toLowerCase(),
 			date: new Date().toISOString(),
 			body: bodyHtml,
 			in_reply_to: params.originalEmailId,
@@ -186,7 +173,7 @@ export async function toolDraftReply(
 		message: "Draft saved to Drafts folder. Review it and confirm to send.",
 		draft: {
 			originalEmailId: params.originalEmailId,
-			to: params.to,
+			to,
 			subject: params.subject,
 			body: params.isPlainText ? params.body.trim() : bodyHtml,
 		},
@@ -269,62 +256,6 @@ export async function toolDraftEmail(
 	};
 }
 
-// ── update_draft ───────────────────────────────────────────────────
-
-export async function toolUpdateDraft(
-	env: Env,
-	mailboxId: string,
-	params: {
-		draftId: string;
-		to?: string;
-		subject?: string;
-		bodyHtml?: string;
-	},
-): Promise<
-	| { status: string; newDraftId: string; oldDraftId: string; message: string }
-	| { error: string }
-> {
-	const stub = getMailboxStub(env, mailboxId);
-
-	const oldDraft = (await stub.getEmail(params.draftId)) as EmailFull | null;
-	if (!oldDraft) {
-		return { error: "Draft not found" };
-	}
-
-	// Verify the body BEFORE deleting the old draft to prevent data loss
-	const newDraftId = crypto.randomUUID();
-	const rawBody = params.bodyHtml ?? oldDraft.body ?? "";
-	const verifiedBody = await verifyDraft(env.AI, rawBody);
-
-	if (!verifiedBody) {
-		return { error: "Draft verification failed — keeping existing draft unchanged. Please try again." };
-	}
-
-	await stub.deleteEmail(params.draftId);
-	await stub.createEmail(
-		Folders.DRAFT,
-		{
-			id: newDraftId,
-			subject: params.subject ?? oldDraft.subject,
-			sender: mailboxId.toLowerCase(),
-			recipient: (params.to ?? oldDraft.recipient).toLowerCase(),
-			date: new Date().toISOString(),
-			body: verifiedBody,
-			in_reply_to: oldDraft.in_reply_to || null,
-			email_references: oldDraft.email_references || null,
-			thread_id: oldDraft.thread_id || newDraftId,
-		},
-		[],
-	);
-
-	return {
-		status: "draft_updated",
-		newDraftId,
-		oldDraftId: params.draftId,
-		message: "Draft updated in Drafts folder.",
-	};
-}
-
 // ── mark_email_read ────────────────────────────────────────────────
 
 export async function toolMarkEmailRead(
@@ -371,161 +302,4 @@ export async function toolDiscardDraft(
 	}
 	await stub.deleteEmail(draftId);
 	return { status: "discarded", draftId };
-}
-
-// ── delete_email ───────────────────────────────────────────────────
-
-export async function toolDeleteEmail(
-	env: Env,
-	mailboxId: string,
-	emailId: string,
-) {
-	const stub = getMailboxStub(env, mailboxId);
-	const result = await stub.deleteEmail(emailId);
-	if (result === null) {
-		return { error: "Email not found", emailId };
-	}
-	return { status: "deleted", emailId };
-}
-
-// ── send_reply ─────────────────────────────────────────────────────
-
-export async function toolSendReply(
-	env: Env,
-	mailboxId: string,
-	params: {
-		originalEmailId: string;
-		to: string;
-		subject: string;
-		bodyHtml: string;
-	},
-): Promise<
-	| { status: "sent"; messageId: string; message: string }
-	| { error: string }
-> {
-	const stub = getMailboxStub(env, mailboxId);
-
-	// Check send rate limit
-	const rateLimitError = await (stub as unknown as RateLimitStub).checkSendRateLimit();
-	if (rateLimitError) {
-		return { error: rateLimitError };
-	}
-
-	const originalEmail = (await stub.getEmail(params.originalEmailId)) as EmailFull | null;
-	if (!originalEmail) {
-		return { error: "Original email not found" };
-	}
-
-	const { originalMsgId, references, threadId } = buildReferencesChain(originalEmail);
-	const fromDomain = mailboxId.split("@")[1];
-	if (!fromDomain) throw new Error("Invalid mailbox email address");
-	const { messageId, outgoingMessageId } = generateMessageId(fromDomain);
-
-	// Verify and append quoted original message
-	const sanitizedBody = await verifyDraft(env.AI, params.bodyHtml);
-	if (!sanitizedBody) {
-		return { error: "Draft verification failed — refusing to send unverified content. Please try again." };
-	}
-	const quotedBlock = buildQuotedReplyBlock({
-		date: originalEmail.date,
-		sender: originalEmail.sender || params.to,
-		body: originalEmail.body ?? undefined,
-	});
-	const fullBodyHtml = sanitizedBody + quotedBlock;
-
-	try {
-		await sendEmail(env.EMAIL, {
-			to: params.to,
-			from: mailboxId,
-			subject: params.subject,
-			html: fullBodyHtml,
-			headers: buildThreadingHeaders(originalMsgId, references),
-		});
-	} catch (e) {
-		console.error("Email send failed:", (e as Error).message);
-		return { error: `Failed to send reply: ${(e as Error).message}` };
-	}
-
-	await stub.createEmail(
-		Folders.SENT,
-		{
-			id: messageId,
-			subject: params.subject,
-			sender: mailboxId.toLowerCase(),
-			recipient: params.to.toLowerCase(),
-			date: new Date().toISOString(),
-			body: fullBodyHtml,
-			in_reply_to: originalMsgId,
-			email_references:
-				references.length > 0 ? JSON.stringify(references) : null,
-			thread_id: threadId,
-			message_id: outgoingMessageId,
-		},
-		[],
-	);
-
-	return { status: "sent", messageId, message: `Reply sent to ${params.to}` };
-}
-
-// ── send_email ─────────────────────────────────────────────────────
-
-export async function toolSendEmail(
-	env: Env,
-	mailboxId: string,
-	params: {
-		to: string;
-		subject: string;
-		bodyHtml: string;
-	},
-): Promise<
-	| { status: "sent"; messageId: string; message: string }
-	| { error: string }
-> {
-	const stub = getMailboxStub(env, mailboxId);
-
-	// Check send rate limit
-	const rateLimitError = await (stub as unknown as RateLimitStub).checkSendRateLimit();
-	if (rateLimitError) {
-		return { error: rateLimitError };
-	}
-
-	const fromDomain = mailboxId.split("@")[1];
-	if (!fromDomain) throw new Error("Invalid mailbox email address");
-	const { messageId, outgoingMessageId } = generateMessageId(fromDomain);
-
-	const sanitizedBody = await verifyDraft(env.AI, params.bodyHtml);
-	if (!sanitizedBody) {
-		return { error: "Draft verification failed — refusing to send unverified content. Please try again." };
-	}
-
-	try {
-		await sendEmail(env.EMAIL, {
-			to: params.to,
-			from: mailboxId,
-			subject: params.subject,
-			html: sanitizedBody,
-		});
-	} catch (e) {
-		console.error("Email send failed:", (e as Error).message);
-		return { error: `Failed to send email: ${(e as Error).message}` };
-	}
-
-	await stub.createEmail(
-		Folders.SENT,
-		{
-			id: messageId,
-			subject: params.subject,
-			sender: mailboxId.toLowerCase(),
-			recipient: params.to.toLowerCase(),
-			date: new Date().toISOString(),
-			body: sanitizedBody,
-			in_reply_to: null,
-			email_references: null,
-			thread_id: messageId,
-			message_id: outgoingMessageId,
-		},
-		[],
-	);
-
-	return { status: "sent", messageId, message: `Email sent to ${params.to}` };
 }

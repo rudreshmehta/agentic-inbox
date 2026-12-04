@@ -5,4 +5,8 @@
 export interface Env extends Cloudflare.Env {
 	POLICY_AUD: string;
 	TEAM_DOMAIN: string;
+	/** Resend API key: send-only, restricted to one domain. */
+	RESEND_KEY: string;
+	/** Resend webhook signing secret (whsec_…). */
+	RESEND_WEBHOOK_SECRET: string;
 }
