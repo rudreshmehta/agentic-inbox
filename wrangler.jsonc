@@ -9,6 +9,9 @@
 	// Only reachable on the Access-protected custom domain (see "routes"), never *.workers.dev.
 	"workers_dev": false,
 	"preview_urls": false,
+	"routes": [
+		{ "pattern": "mail.ovalistech.com", "custom_domain": true }
+	],
 	"compatibility_flags": [
 		"nodejs_compat"
 	],
@@ -16,7 +19,7 @@
 		// Production deploys must also define POLICY_AUD and TEAM_DOMAIN.
 		// TEAM_DOMAIN may be the base Access URL or the full /cdn-cgi/access/certs URL.
 		// The worker now fails closed outside local development if Access is not configured.
-		"DOMAINS": "example.com",
+		"DOMAINS": "ovalistech.com",
 		"EMAIL_ADDRESSES": [],
 		// Access JWT email → mailboxes it may open. "*" = all mailboxes + admin (create/delete).
 		// Anyone not listed sees nothing. Keys are matched case-insensitively.
@@ -48,15 +51,15 @@
 		{
 			"binding": "DB",
 			"database_name": "mail-control",
-			"database_id": "REPLACE_WITH_D1_ID",
+			"database_id": "aea4f90b-7d11-4a07-9a18-90e9d958d786",
 			"migrations_dir": "migrations"
 		}
 	],
 	"r2_buckets": [
 		{
 			"binding": "BUCKET",
-			"bucket_name": "agentic-inbox",
-			"preview_bucket_name": "agentic-inbox"
+			"bucket_name": "ovalis-mail",
+			"preview_bucket_name": "ovalis-mail"
 		}
 	],
 	"ai": {
