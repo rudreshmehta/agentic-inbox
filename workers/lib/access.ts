@@ -4,18 +4,28 @@
 
 /**
  * Per-mailbox authorization. The Access JWT `email` claim identifies the user; the
- * MAILBOX_ACCESS var maps that email to the mailboxes it may open ("*" = all, admin).
- * Anyone not listed gets nothing. Stage 2 moves this map into D1.
+ * MAILBOX_ACCESS secret (a JSON string, so personal addresses stay out of the repo) maps that
+ * email to the mailboxes it may open ("*" = all, admin). Anyone not listed gets nothing; a
+ * malformed value grants nothing. Stage 2 moves this map into D1.
  */
 import type { Env } from "../types";
 
 /** Set as userEmail only by the local-dev branch of the Access middleware. */
 export const DEV_USER = "dev@localhost";
 
+function accessMap(raw: unknown): Record<string, string[]> {
+	if (typeof raw !== "string") return (raw ?? {}) as Record<string, string[]>;
+	try {
+		return JSON.parse(raw);
+	} catch {
+		return {};
+	}
+}
+
 function grants(env: Env, userEmail: string | undefined): "*" | string[] {
 	if (!userEmail) return [];
 	if (userEmail === DEV_USER) return "*";
-	const map = (env.MAILBOX_ACCESS ?? {}) as Record<string, string[]>;
+	const map = accessMap(env.MAILBOX_ACCESS);
 	const entry = Object.entries(map).find(([user]) => user.toLowerCase() === userEmail.toLowerCase());
 	const list = (entry?.[1] ?? []).map((m) => m.toLowerCase());
 	return list.includes("*") ? "*" : list;

@@ -9,4 +9,8 @@ export interface Env extends Cloudflare.Env {
 	RESEND_KEY: string;
 	/** Resend webhook signing secret (whsec_…). */
 	RESEND_WEBHOOK_SECRET: string;
+	/** JSON: Access email → mailbox ids it may open, or ["*"] for admin. */
+	MAILBOX_ACCESS?: string;
+	/** Every accepted inbound mail is also forwarded here (a verified Email Routing destination). */
+	BACKUP_FORWARD_TO?: string;
 }

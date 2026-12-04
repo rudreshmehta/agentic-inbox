@@ -16,23 +16,22 @@
 		"nodejs_compat"
 	],
 	"vars": {
-		// Production deploys must also define POLICY_AUD and TEAM_DOMAIN.
-		// TEAM_DOMAIN may be the base Access URL or the full /cdn-cgi/access/certs URL.
-		// The worker now fails closed outside local development if Access is not configured.
+		// Access app "mail" on mail.ovalistech.com. The worker fails closed if these are unset.
+		"POLICY_AUD": "ecdf8701503abb23a8beb7164c913d68812b82dc809d83f9709a97d4cfb4f540",
+		"TEAM_DOMAIN": "https://raspy-mud-6903.cloudflareaccess.com",
 		"DOMAINS": "ovalistech.com",
 		"EMAIL_ADDRESSES": [],
-		// Access JWT email → mailboxes it may open. "*" = all mailboxes + admin (create/delete).
-		// Anyone not listed sees nothing. Keys are matched case-insensitively.
-		"MAILBOX_ACCESS": {},
-		// Every accepted inbound mail is also forwarded here (must be a verified Email Routing destination). "" = off.
-		"BACKUP_FORWARD_TO": "",
 		"CHAT_MODEL": "@cf/moonshotai/kimi-k2.5",
 		"DRAFT_MODEL": "@cf/zai-org/glm-4.7-flash",
 		// Estimated Workers AI units/day before agents stop (free tier is 10,000).
 		"AI_DAILY_UNIT_BUDGET": "8000",
 		"AUTO_DRAFTS_PER_SENDER_DAY": "3"
 	},
-	// Secrets (wrangler secret put): RESEND_KEY (send-only, one domain), RESEND_WEBHOOK_SECRET (whsec_…).
+	// Secrets (wrangler secret put), kept out of this public repo:
+	//   RESEND_KEY            send-only key restricted to ovalistech.com
+	//   RESEND_WEBHOOK_SECRET whsec_… from the Resend webhook
+	//   MAILBOX_ACCESS        JSON: Access email → mailbox ids, or ["*"] = all + admin. Unlisted users see nothing.
+	//   BACKUP_FORWARD_TO     every accepted inbound mail is also forwarded here (verified Routing destination)
 	"queues": {
 		"producers": [
 			{ "binding": "INBOUND_QUEUE", "queue": "inbound-mail" }

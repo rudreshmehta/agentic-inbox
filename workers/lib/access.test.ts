@@ -34,3 +34,10 @@ test("unknown or missing users get nothing", () => {
 test("local dev user is admin", () => {
 	assert.equal(isAdmin({} as any, DEV_USER), true);
 });
+
+test("MAILBOX_ACCESS as a JSON-string secret; malformed JSON grants nothing", () => {
+	const secret = { MAILBOX_ACCESS: JSON.stringify(env.MAILBOX_ACCESS) } as any;
+	assert.equal(isAdmin(secret, "owner@example.com"), true);
+	assert.equal(canAccessMailbox(secret, "staff@example.com", "info@ovalis.example"), true);
+	assert.equal(canAccessMailbox({ MAILBOX_ACCESS: "{not json" } as any, "owner@example.com", "x@y"), false);
+});
