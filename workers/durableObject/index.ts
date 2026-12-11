@@ -713,11 +713,23 @@ export class MailboxDO extends DurableObject<Env> {
 		};
 
 		const addLikeParam = (value: string) => addParam(`%${value}%`);
+		// SQLite's LIKE pattern limit counts UTF-8 bytes, not JS characters: cut by bytes so
+		// non-ASCII search terms (é, CJK, emoji) do not overflow it. Code points are never split.
 		const chunkLikeTerm = (value: string) => {
 			const chunks: string[] = [];
-			for (let i = 0; i < value.length; i += MAX_LIKE_TERM_LENGTH) {
-				chunks.push(value.slice(i, i + MAX_LIKE_TERM_LENGTH));
+			let chunk = "";
+			let bytes = 0;
+			for (const ch of value) {
+				const size = new TextEncoder().encode(ch).length;
+				if (bytes + size > MAX_LIKE_TERM_LENGTH && chunk) {
+					chunks.push(chunk);
+					chunk = "";
+					bytes = 0;
+				}
+				chunk += ch;
+				bytes += size;
 			}
+			if (chunk) chunks.push(chunk);
 			return chunks;
 		};
 

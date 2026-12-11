@@ -43,6 +43,9 @@ export default {
     if (path === "/lookup") {
       return Response.json(await stub.findThreadByMessageIds(await request.json()));
     }
+    if (path === "/search") {
+      return Response.json(await stub.searchEmails(await request.json()));
+    }
     if (path === "/seed") {
       await stub.createEmail("inbox", await request.json(), []);
     }
@@ -210,6 +213,16 @@ test("received replies inherit stored local threads through real mailbox SQL", {
 		assert.equal(await lookup([...Array.from({ length: 50 }, (_, i) => `unmatched-${i}@example.net`), "root@example.net"]), null);
 		const result = await request("/snapshot");
 		assert.ok(result.indexes.some((index) => index.name === "idx_emails_message_id"));
+	});
+
+	await t.test("search: long and non-ASCII terms do not overflow SQLite LIKE (PR #40 + byte chunks)", async () => {
+		const subject = "Résumé für Zoë — 日本語の件名テスト、長い検索語でも壊れないこと " + "é".repeat(40);
+		await seed({ id: "search-long", subject, message_id: "search-long@example.net", date: "2025-03-01T00:00:00.000Z" });
+		const hits = await request("/search", JSON.stringify({ query: subject }));
+		assert.ok(Array.isArray(hits));
+		assert.ok(hits.some((e) => e.id === "search-long"));
+		const ascii = await request("/search", JSON.stringify({ subject: "x".repeat(300) }));
+		assert.ok(Array.isArray(ascii));
 	});
 
 	await t.test("mail Worker: unknown recipient → 550, nothing stored or queued", async () => {
