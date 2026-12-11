@@ -3,8 +3,7 @@
 //     https://opensource.org/licenses/Apache-2.0
 
 export interface Env extends Cloudflare.Env {
-	POLICY_AUD: string;
-	TEAM_DOMAIN: string;
+	// POLICY_AUD, TEAM_DOMAIN: plain vars in wrangler.jsonc, typed by `wrangler types`.
 	/** Resend API key: send-only, restricted to one domain. */
 	RESEND_KEY: string;
 	/** Resend webhook signing secret (whsec_…). */

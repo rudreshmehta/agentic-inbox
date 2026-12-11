@@ -14,6 +14,7 @@
 import { getAgentByName } from "agents";
 import PostalMime from "postal-mime";
 import type { StoredAttachment } from "./lib/attachments";
+import { classifyInbound } from "./lib/inbound-classify";
 import { decideInboundMailbox } from "./lib/inbound-mailbox";
 import { Folders } from "../shared/folders";
 import type { Env } from "./types";
@@ -124,7 +125,8 @@ export async function storeInboundEmail(job: InboundJob, env: Env, ctx: Executio
 		 VALUES (?1, ?2, 'in', ?3, ?4, 'stored', ?5, ?6, ?7)`,
 	).bind(mailboxId, emailId, key, originalMessageId, parsedEmail.subject || "", sender, receivedAt).run();
 
-	await stub.createEmail(Folders.INBOX, {
+	const triage = classifyInbound(sender, parsedEmail.headers ?? []);
+	await stub.createEmail(triage.spam ? Folders.SPAM : Folders.INBOX, {
 		id: emailId, subject: parsedEmail.subject || "",
 		sender, recipient: allRecipients.join(", ") || mailboxId,
 		cc: ccRecipients.join(", ") || null, bcc: bccRecipients.join(", ") || null,
@@ -134,6 +136,10 @@ export async function storeInboundEmail(job: InboundJob, env: Env, ctx: Executio
 		thread_id: threadId, message_id: originalMessageId, raw_headers: JSON.stringify(parsedEmail.headers),
 	}, attachmentData);
 
+	if (triage.skipDraft) {
+		console.log("Auto-draft not triggered:", triage.skipDraft, emailId);
+		return;
+	}
 	// getAgentByName sets the agent's name (partyserver room); a bare stub.fetch is rejected.
 	ctx.waitUntil(getAgentByName(env.EMAIL_AGENT, mailboxId)
 		.then((agent) => agent.fetch(new Request("https://agents/onNewEmail", {

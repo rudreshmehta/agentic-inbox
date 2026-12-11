@@ -225,6 +225,13 @@ test("received replies inherit stored local threads through real mailbox SQL", {
 		assert.ok(Array.isArray(ascii));
 	});
 
+	await t.test("Cloudflare DMARC fail → stored in Spam; pass → Inbox", async () => {
+		const bad = await receive(email("spoof@example.net", ["Authentication-Results: mx.cloudflare.net; dkim=none; dmarc=fail (p=REJECT) header.from=bank.example"]));
+		assert.equal(bad.emails.find((row) => row.message_id === "spoof@example.net").folder_id, "spam");
+		const good = await receive(email("legit@example.net", ["Authentication-Results: mx.cloudflare.net; dkim=pass; dmarc=pass header.from=example.net"]));
+		assert.equal(good.emails.find((row) => row.message_id === "legit@example.net").folder_id, "inbox");
+	});
+
 	await t.test("mail Worker: unknown recipient → 550, nothing stored or queued", async () => {
 		const response = await runtime.dispatchFetch("http://localhost/receive", {
 			method: "POST", body: email("stranger@example.net"), headers: { "x-envelope-to": "nobody@example.com" },
