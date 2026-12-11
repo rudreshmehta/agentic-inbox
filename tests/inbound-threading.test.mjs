@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { build } from "esbuild";
-import { Miniflare } from "miniflare";
+import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 
 const fixture = `
 import { acceptInboundEmail, storeInboundEmail } from "./workers/inbound.ts";
@@ -105,7 +105,7 @@ test("received replies inherit stored local threads through real mailbox SQL", {
 		external: ["cloudflare:*", "node:*"],
 		alias: { path: "node:path", crypto: "node:crypto" },
 	});
-	const runtime = new Miniflare({
+	const runtime = new Miniflare(convertV4MiniflareOptions({
 		modules: true,
 		script: bundle.outputFiles[0].text,
 		compatibilityDate: "2026-03-12",
@@ -119,7 +119,7 @@ test("received replies inherit stored local threads through real mailbox SQL", {
 		d1Databases: ["DB"],
 		durableObjectsPersist: false,
 		r2Persist: false,
-	});
+	}));
 	t.after(() => runtime.dispose());
 	async function request(path, body) {
 		const response = await runtime.dispatchFetch(`http://localhost${path}`, { method: "POST", body });

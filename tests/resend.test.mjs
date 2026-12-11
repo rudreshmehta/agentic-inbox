@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { build } from "esbuild";
-import { Miniflare } from "miniflare";
+import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { Webhook } from "svix";
 
 const SECRET = "whsec_" + Buffer.from("test-secret-0123456789").toString("base64");
@@ -56,12 +56,12 @@ test("Resend sender and webhook", { timeout: 60_000 }, async (t) => {
 		bundle: true, write: false, format: "esm", target: "es2022", platform: "neutral",
 		mainFields: ["module", "main"], external: ["cloudflare:*", "node:*"], alias: { crypto: "node:crypto" },
 	});
-	const mf = new Miniflare({
+	const mf = new Miniflare(convertV4MiniflareOptions({
 		modules: true, script: bundle.outputFiles[0].text, compatibilityDate: "2026-03-12",
 		compatibilityFlags: ["nodejs_compat"], port: 0,
 		durableObjects: { MAILBOX: { className: "MailboxDO", useSQLite: true } },
 		d1Databases: ["DB"], bindings: { RESEND_KEY: "re_test", RESEND_WEBHOOK_SECRET: SECRET },
-	});
+	}));
 	t.after(() => mf.dispose());
 	const post = async (path, body, headers = {}) => {
 		const r = await mf.dispatchFetch(`http://localhost${path}`, { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body), headers });
