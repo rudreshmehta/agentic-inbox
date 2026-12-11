@@ -24,7 +24,7 @@
 		"dev": "react-router dev",
 		"preview": "npm run build && vite preview",
 		"typecheck": "npm run cf-typegen && react-router typegen && tsc -b",
-		"test": "node --experimental-strip-types --test workers/lib/inbound-mailbox.test.ts workers/lib/access.test.ts tests/inbound-threading.test.mjs tests/resend.test.mjs"
+		"test": "node --experimental-strip-types --test workers/lib/inbound-mailbox.test.ts workers/lib/access.test.ts tests/inbound-threading.test.mjs tests/resend.test.mjs tests/atomic-email-create.test.mjs tests/ai-scanner.test.mjs"
 	},
 	"dependencies": {
 		"@cloudflare/ai-chat": "^0.1.8",

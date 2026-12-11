@@ -5,6 +5,7 @@
 import { type Context, Hono } from "hono";
 import { cors } from "hono/cors";
 import { z } from "zod";
+import { getAgentByName } from "agents";
 import { sendStoredEmail } from "./email-sender";
 import { canAccessMailbox, visibleMailboxes, isAdmin } from "./lib/access";
 import { storeAttachments } from "./lib/attachments";
@@ -66,6 +67,15 @@ function boolQuery(c: AppContext, key: string): boolean | undefined {
 // -- App & middleware -----------------------------------------------
 
 const app = new Hono<MailboxContext>();
+
+// Bad client input is a 400, not a 500 (upstream PR #38). Routes parse with zod and throw.
+app.onError((err, c) => {
+	if (err instanceof z.ZodError) return c.json({ error: "Invalid request body", details: err.flatten() }, 400);
+	if (err instanceof SyntaxError) return c.json({ error: "Malformed JSON body" }, 400);
+	console.error("Unhandled API error:", err);
+	return c.json({ error: "Internal Server Error" }, 500);
+});
+
 app.use("/api/*", cors({
 	origin: (origin) => {
 		// Same-origin requests have no Origin header — allow them.
@@ -128,7 +138,8 @@ app.get("/api/v1/mailboxes/:mailboxId", async (c) => {
 app.put("/api/v1/mailboxes/:mailboxId", async (c) => {
 	const mailboxId = c.req.param("mailboxId")!;
 	if (!canAccessMailbox(c.env, c.var.userEmail, mailboxId)) return c.json({ error: "Forbidden" }, 403);
-	const { settings } = (await c.req.json()) as { settings: Record<string, unknown> };
+	// Missing settings would overwrite the stored object with "undefined" (upstream PR #38).
+	const { settings } = z.object({ settings: z.record(z.string(), z.unknown()) }).parse(await c.req.json());
 	const key = `mailboxes/${mailboxId}.json`;
 	if (!(await c.env.BUCKET.head(key))) return c.json({ error: "Not found" }, 404);
 	await c.env.BUCKET.put(key, JSON.stringify(settings));
@@ -159,7 +170,18 @@ app.delete("/api/v1/mailboxes/:mailboxId", async (c) => {
 	}
 
 	await (stub as any).destroy();
-	await (c.env.EMAIL_AGENT.get(c.env.EMAIL_AGENT.idFromName(mailboxId)) as any).destroy();
+	// getAgentByName sets the partyserver room; a bare stub is rejected (see inbound.ts).
+	await ((await getAgentByName(c.env.EMAIL_AGENT, mailboxId)) as any).clearHistory();
+
+	// Raw inbound .eml copies live under raw/<hash>; D1 `messages` is the only index to them.
+	const rawRows = await c.env.DB.prepare(
+		"SELECT r2_key FROM messages WHERE mailbox_id = ?1 AND r2_key IS NOT NULL",
+	).bind(mailboxId).all<{ r2_key: string }>();
+	const rawKeys = rawRows.results.map((r) => r.r2_key);
+	for (let i = 0; i < rawKeys.length; i += 1000) {
+		await c.env.BUCKET.delete(rawKeys.slice(i, i + 1000));
+	}
+	await c.env.DB.prepare("DELETE FROM messages WHERE mailbox_id = ?1").bind(mailboxId).run();
 
 	await c.env.BUCKET.delete(key);
 	return c.body(null, 204);

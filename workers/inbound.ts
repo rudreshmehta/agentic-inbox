@@ -68,6 +68,11 @@ export async function acceptInboundEmail(message: ForwardableEmailMessage, env: 
 export async function storeInboundEmail(job: InboundJob, env: Env, ctx: ExecutionContext) {
 	const { key, mailboxId } = job;
 	const emailId = key.slice("raw/".length, -".eml".length);
+	// Mailbox deleted while this job waited in the queue: drop it instead of refilling the wiped DO.
+	if (!(await env.BUCKET.head(`mailboxes/${mailboxId}.json`))) {
+		await env.BUCKET.delete(key);
+		return;
+	}
 	const stub = env.MAILBOX.get(env.MAILBOX.idFromName(mailboxId));
 	if (await stub.getEmail(emailId)) return; // already stored by an earlier delivery of this job
 

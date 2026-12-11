@@ -66,9 +66,12 @@ export default {
         setReject: (reason) => { rejected = reason; },
         forward: async (to) => { forwardedTo = to; },
       }, testEnv);
+      // Simulates an admin deleting the mailbox while the job waits in the queue.
+      if (request.headers.get("x-delete-before-store")) await env.BUCKET.delete("mailboxes/" + mailbox + ".json");
       for (const job of jobs) await storeInboundEmail(job, testEnv, ctx);
+      const raws = await Promise.all(jobs.map(async (job) => !!(await env.BUCKET.head(job.key))));
       const rows = await env.DB.prepare("SELECT * FROM messages").all();
-      return Response.json({ ...(await stub.snapshot()), rejected, forwardedTo, jobs, d1: rows.results });
+      return Response.json({ ...(await stub.snapshot()), rejected, forwardedTo, jobs, raws, d1: rows.results });
     }
     return Response.json(await stub.snapshot());
   },
@@ -218,6 +221,17 @@ test("received replies inherit stored local threads through real mailbox SQL", {
 		assert.equal(result.jobs.length, 0);
 		assert.equal(result.forwardedTo, null);
 		assert.ok(!result.emails.some((row) => row.message_id === "stranger@example.net"));
+	});
+
+	await t.test("queued job for a mailbox deleted meanwhile: dropped, raw copy removed, nothing stored", async () => {
+		const response = await runtime.dispatchFetch("http://localhost/receive", {
+			method: "POST", body: email("late@example.net"), headers: { "x-delete-before-store": "1" },
+		});
+		const result = await response.json();
+		assert.equal(result.jobs.length, 1);
+		assert.deepEqual(result.raws, [false]);
+		assert.ok(!result.emails.some((row) => row.message_id === "late@example.net"));
+		assert.ok(!result.d1.some((row) => row.message_id === "late@example.net"));
 	});
 
 	await t.test("redelivery of the same Message-ID is stored once; backup copy forwarded; D1 mirrored", async () => {

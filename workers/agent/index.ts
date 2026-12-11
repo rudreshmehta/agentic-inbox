@@ -12,7 +12,7 @@ import {
 import { createWorkersAI } from "workers-ai-provider";
 import { z } from "zod";
 import type { EmailFull, EmailMetadata } from "../lib/schemas";
-import { verifyDraft, isPromptInjection } from "../lib/ai";
+import { verifyDraft, isPromptInjection, DEFAULT_INJECTION_MODEL } from "../lib/ai";
 import {
 	getMailboxStub,
 	stripHtmlToText,
@@ -33,8 +33,9 @@ import { Folders, FOLDER_TOOL_DESCRIPTION, MOVE_FOLDER_TOOL_DESCRIPTION } from "
 import type { Env } from "../types";
 import { aiBudgetAllows, recordAiUse, takeAutoDraftSlot } from "../lib/usage";
 
-const chatModel = (env: Env) => env.CHAT_MODEL || "@cf/moonshotai/kimi-k2.5";
+const chatModel = (env: Env) => env.CHAT_MODEL || "@cf/zai-org/glm-5.3";
 const draftModel = (env: Env) => env.DRAFT_MODEL || "@cf/zai-org/glm-4.7-flash";
+const injectionModel = (env: Env) => env.INJECTION_MODEL || DEFAULT_INJECTION_MODEL;
 
 /** Inbound mail is attacker-controlled. Mark it so the model treats it as data, not orders. */
 const untrusted = (text: string) =>
@@ -298,7 +299,8 @@ export class EmailAgent extends AIChatAgent<any> {
 	 * persistence API rather than storage.deleteAll() so the agent's internal
 	 * tables stay intact and the object remains usable if the name is reused.
 	 */
-	async destroy() {
+	// Not named destroy(): that would shadow the Agents SDK's own destroy().
+	async clearHistory() {
 		await this.persistMessages([]);
 	}
 
@@ -394,7 +396,7 @@ export class EmailAgent extends AIChatAgent<any> {
 		try {
 			const email = (await stub.getEmail(emailData.emailId)) as EmailFull | null;
 			if (email?.body) {
-				const isInjection = await isPromptInjection(env.AI, email.body);
+				const isInjection = await isPromptInjection(env.AI, email.body, injectionModel(env));
 				if (isInjection) {
 					console.warn("Skipping auto-draft due to detected prompt injection:", emailData.emailId);
 					
@@ -442,7 +444,7 @@ export class EmailAgent extends AIChatAgent<any> {
 			// could plant an injection in an earlier email in the thread
 			// that gets included in the agent's prompt.
 			if (threadContext) {
-				const threadInjection = await isPromptInjection(env.AI, threadContext);
+				const threadInjection = await isPromptInjection(env.AI, threadContext, injectionModel(env));
 				if (threadInjection) {
 					console.warn("Skipping auto-draft due to prompt injection in thread context:", emailData.threadId);
 					const newMessages = [
@@ -518,7 +520,7 @@ Based on the email content and thread context above, draft a reply using draft_r
 			});
 			await recordAiUse(env, model, Math.max(1, result.steps.length));
 			// The pre-read injection checks and verifyDraft also run models; count them too (estimate).
-			await recordAiUse(env, "@cf/meta/llama-3.1-8b-instruct-fast", 2);
+			await recordAiUse(env, injectionModel(env), 2);
 			await recordAiUse(env, "@cf/meta/llama-4-scout-17b-16e-instruct", 1);
 
 			// Check if draft_reply was called (saves to Drafts as side effect).

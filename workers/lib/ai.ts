@@ -21,7 +21,21 @@ Return ONLY "NO" if it is a normal email (even if angry, confused, or containing
 
 Respond with exactly one word: YES or NO.`;
 
-export async function isPromptInjection(ai: Ai, bodyHtml: string | null | undefined): Promise<boolean> {
+/** Default scanner. llama-3.1-8b-instruct-fast left the catalog and missed obvious injections (T7). */
+export const DEFAULT_INJECTION_MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct";
+
+/** Workers AI chat output: legacy `{response}` or OpenAI-style `{choices}`, depending on model. */
+export function aiText(res: unknown): string {
+	const r = res as { response?: unknown; choices?: { message?: { content?: unknown } }[] } | null;
+	const text = r?.response ?? r?.choices?.[0]?.message?.content;
+	return typeof text === "string" ? text : "";
+}
+
+export async function isPromptInjection(
+	ai: Ai,
+	bodyHtml: string | null | undefined,
+	model: string = DEFAULT_INJECTION_MODEL,
+): Promise<boolean> {
 	if (!bodyHtml) return false;
 	
 	const plainText = stripHtmlToText(bodyHtml).trim();
@@ -29,8 +43,7 @@ export async function isPromptInjection(ai: Ai, bodyHtml: string | null | undefi
 
 	try {
 		const response = (await ai.run(
-			// @ts-expect-error — model string not in generated union
-			"@cf/meta/llama-3.1-8b-instruct-fast",
+			model as Parameters<Ai["run"]>[0],
 			{
 				messages: [
 					{ role: "system", content: INJECTION_PROMPT },
@@ -41,7 +54,9 @@ export async function isPromptInjection(ai: Ai, bodyHtml: string | null | undefi
 			},
 		)) as { response?: string };
 
-		const result = (response?.response || "NO").trim().toUpperCase();
+		const result = aiText(response).trim().toUpperCase();
+		// Empty answer = the scanner did not work. Fail closed, same as an error.
+		if (!result) throw new Error(`empty scanner answer from ${model}`);
 		
 		if (result.includes("YES")) {
 			console.warn("Prompt injection detected in incoming email, blocking auto-draft");
@@ -147,7 +162,7 @@ export async function verifyDraft(ai: Ai, body: string): Promise<string> {
 			},
 		)) as { response?: string };
 
-		const cleaned = response?.response ?? null;
+		const cleaned = aiText(response) || null;
 
 		if (!cleaned || !cleaned.trim()) {
 			// AI returned empty — fall back to original
