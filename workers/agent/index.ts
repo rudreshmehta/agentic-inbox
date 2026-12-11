@@ -33,7 +33,7 @@ import { Folders, FOLDER_TOOL_DESCRIPTION, MOVE_FOLDER_TOOL_DESCRIPTION } from "
 import type { Env } from "../types";
 import { aiBudgetAllows, recordAiUse, takeAutoDraftSlot } from "../lib/usage";
 
-const chatModel = (env: Env) => env.CHAT_MODEL || "@cf/zai-org/glm-5.3";
+const chatModel = (env: Env) => env.CHAT_MODEL || "@cf/zai-org/glm-4.7-flash";
 const draftModel = (env: Env) => env.DRAFT_MODEL || "@cf/zai-org/glm-4.7-flash";
 const injectionModel = (env: Env) => env.INJECTION_MODEL || DEFAULT_INJECTION_MODEL;
 

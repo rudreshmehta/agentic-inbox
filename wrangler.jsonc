@@ -21,7 +21,7 @@
 		"TEAM_DOMAIN": "https://raspy-mud-6903.cloudflareaccess.com",
 		"DOMAINS": "ovalistech.com",
 		"EMAIL_ADDRESSES": [],
-		"CHAT_MODEL": "@cf/zai-org/glm-5.3",
+		"CHAT_MODEL": "@cf/zai-org/glm-4.7-flash",
 		"DRAFT_MODEL": "@cf/zai-org/glm-4.7-flash",
 		"INJECTION_MODEL": "@cf/meta/llama-4-scout-17b-16e-instruct",
 		// Estimated Workers AI units/day before agents stop (free tier is 10,000).

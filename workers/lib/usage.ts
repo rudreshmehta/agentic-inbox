@@ -13,7 +13,7 @@ import type { Env } from "../types";
 
 const UNITS_PER_CALL: Record<string, number> = {
 	"@cf/moonshotai/kimi-k2.5": 280, // retired by Cloudflare 2026-11-20
-	"@cf/zai-org/glm-5.3": 600, // estimate: ~2x kimi per token ($1.40 / $4.40 per M in / out)
+	"@cf/zai-org/glm-5.3": 600, // not on Workers Free (AiError 5035); kept for a paid plan
 	"@cf/zai-org/glm-4.7-flash": 32,
 	"@cf/qwen/qwen3-30b-a3b-fp8": 27,
 	"@cf/meta/llama-3.1-8b-instruct-fast": 5,
