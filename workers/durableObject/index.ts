@@ -830,10 +830,12 @@ export class MailboxDO extends DurableObject<Env> {
 			 FROM emails
 			 WHERE thread_id IS NOT NULL
 			   AND thread_id != id
-			   AND date >= datetime('now', '-7 days')
+			   AND date >= ?
 			 GROUP BY thread_id
 			 ORDER BY MAX(date) DESC
 			 LIMIT 50`,
+			// ISO cutoff: stored dates are toISOString(); datetime('now') uses a space and compares wrong as TEXT.
+			new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString(),
 		);
 
 		const normalizedSender = senderAddress?.toLowerCase().trim();
@@ -882,6 +884,8 @@ export class MailboxDO extends DurableObject<Env> {
 		)][0] as { cnt: number } | undefined;
 
 		if ((hourRow?.cnt ?? 0) >= 20) {
+			// Logged so a blocked sender is visible in Workers logs (upstream PR #39).
+			console.warn("Send rate limit hit", { mailbox: this.ctx.id.name ?? this.ctx.id.toString(), cap: "20" });
 			return "Rate limit exceeded: max 20 emails per hour per mailbox";
 		}
 
@@ -895,6 +899,8 @@ export class MailboxDO extends DurableObject<Env> {
 		)][0] as { cnt: number } | undefined;
 
 		if ((dayRow?.cnt ?? 0) >= 100) {
+			// Logged so a blocked sender is visible in Workers logs (upstream PR #39).
+			console.warn("Send rate limit hit", { mailbox: this.ctx.id.name ?? this.ctx.id.toString(), cap: "100" });
 			return "Rate limit exceeded: max 100 emails per day per mailbox";
 		}
 
