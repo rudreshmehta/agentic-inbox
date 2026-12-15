@@ -12,7 +12,7 @@ import {
 import { createWorkersAI } from "workers-ai-provider";
 import { z } from "zod";
 import type { EmailFull, EmailMetadata } from "../lib/schemas";
-import { verifyDraft, isPromptInjection, DEFAULT_INJECTION_MODEL } from "../lib/ai";
+import { verifyDraft, isPromptInjection, scanEmail, DEFAULT_INJECTION_MODEL } from "../lib/ai";
 import {
 	getMailboxStub,
 	stripHtmlToText,
@@ -396,8 +396,12 @@ export class EmailAgent extends AIChatAgent<any> {
 		try {
 			const email = (await stub.getEmail(emailData.emailId)) as EmailFull | null;
 			if (email?.body) {
-				const isInjection = await isPromptInjection(env.AI, email.body, injectionModel(env));
-				if (isInjection) {
+				const scan = await scanEmail(env.AI, email.body, injectionModel(env));
+				if (!scan.injection && !scan.needsReply) {
+					console.log("Auto-draft skipped: scanner says no reply needed:", emailData.emailId);
+					return { status: "skipped", reason: "no_reply_needed" };
+				}
+				if (scan.injection) {
 					console.warn("Skipping auto-draft due to detected prompt injection:", emailData.emailId);
 					
 					// Log to agent chat so the user knows why it skipped

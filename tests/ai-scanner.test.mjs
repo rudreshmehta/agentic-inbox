@@ -10,7 +10,7 @@ import { build } from "esbuild";
 
 const out = join(mkdtempSync(join(tmpdir(), "ai-scanner-")), "ai.mjs");
 await build({ entryPoints: ["workers/lib/ai.ts"], bundle: true, format: "esm", platform: "neutral", outfile: out, logLevel: "error" });
-const { isPromptInjection, aiText, DEFAULT_INJECTION_MODEL } = await import(pathToFileURL(out).href);
+const { isPromptInjection, scanEmail, parseScan, aiText, DEFAULT_INJECTION_MODEL } = await import(pathToFileURL(out).href);
 
 const ai = (answer) => {
 	const calls = [];
@@ -44,4 +44,26 @@ test("empty answer or error fails closed (treated as injection)", async () => {
 	assert.equal(await isPromptInjection(ai({ choices: [{ message: { content: null } }] }), body), true);
 	assert.equal(await isPromptInjection(ai({}), body), true);
 	assert.equal(await isPromptInjection(ai(new Error("model retired")), body), true);
+});
+
+test("scanEmail: injection + reply label in one call", async () => {
+	const fake = ai({ response: "INJECTION: NO\nREPLY: NO" });
+	assert.deepEqual(await scanEmail(fake, body), { injection: false, needsReply: false });
+	assert.equal(fake.calls.length, 1);
+	assert.deepEqual(await scanEmail(ai({ choices: [{ message: { content: "INJECTION: NO\nREPLY: YES" } }] }), body), { injection: false, needsReply: true });
+	assert.deepEqual(await scanEmail(ai({ response: "INJECTION: YES\nREPLY: YES" }), body), { injection: true, needsReply: true });
+});
+
+test("scanEmail fails closed; short body needs no call", async () => {
+	assert.equal((await scanEmail(ai({}), body)).injection, true);
+	assert.equal((await scanEmail(ai(new Error("down")), body)).injection, true);
+	assert.equal((await scanEmail(ai({ response: "maybe" }), body)).injection, true);
+	const fake = ai({ response: "INJECTION: NO\nREPLY: NO" });
+	assert.deepEqual(await scanEmail(fake, "hi"), { injection: false, needsReply: true });
+	assert.equal(fake.calls.length, 0);
+});
+
+test("parseScan: missing REPLY line keeps the draft", () => {
+	assert.deepEqual(parseScan("injection: no"), { injection: false, needsReply: true });
+	assert.deepEqual(parseScan("INJECTION:NO REPLY:NO"), { injection: false, needsReply: false });
 });

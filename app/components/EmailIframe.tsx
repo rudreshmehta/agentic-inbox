@@ -5,6 +5,21 @@
 import DOMPurify from "dompurify";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+// Every link opens in a new tab. A link that navigates inside the iframe shows a broken page:
+// most sites forbid framing (X-Frame-Options / frame-ancestors). Registered in the browser only:
+// with SSR, DOMPurify on the server has no addHook.
+let linkHookAdded = false;
+function addLinkHook() {
+	if (linkHookAdded) return;
+	linkHookAdded = true;
+	DOMPurify.addHook("afterSanitizeAttributes", (node) => {
+		if (node.tagName === "A" || node.tagName === "AREA") {
+			node.setAttribute("target", "_blank");
+			node.setAttribute("rel", "noopener noreferrer");
+		}
+	});
+}
+
 interface EmailIframeProps {
 	body: string;
 	/** When true, iframe auto-sizes to content height instead of filling parent */
@@ -59,6 +74,7 @@ export default function EmailIframe({ body, autoSize }: EmailIframeProps) {
 		const iframe = iframeRef.current;
 		if (!iframe || !body) return;
 
+		addLinkHook();
 		const cleanBody = DOMPurify.sanitize(body, {
 			USE_PROFILES: { html: true },
 			FORBID_TAGS: ["style"],
@@ -90,6 +106,7 @@ export default function EmailIframe({ body, autoSize }: EmailIframeProps) {
 <html>
 <head>
 <meta charset="utf-8">
+<base target="_blank">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: cid: https:; script-src 'unsafe-inline';">
 <style>
@@ -144,7 +161,9 @@ ul, ol { padding-left: 20px; margin: 4px 0; }
 			ref={iframeRef}
 			className="block w-full border-0"
 			style={autoSize ? { height: `${height}px` } : { height: "100%" }}
-			sandbox="allow-scripts allow-popups allow-top-navigation-by-user-activation"
+			// allow-popups-to-escape-sandbox: the new tab is a normal page, not a sandboxed one.
+			// No top-navigation flag: a mail link must never replace the app page.
+			sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
 			title="Email content"
 		/>
 	);

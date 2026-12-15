@@ -125,7 +125,10 @@ export async function storeInboundEmail(job: InboundJob, env: Env, ctx: Executio
 		 VALUES (?1, ?2, 'in', ?3, ?4, 'stored', ?5, ?6, ?7)`,
 	).bind(mailboxId, emailId, key, originalMessageId, parsedEmail.subject || "", sender, receivedAt).run();
 
-	const triage = classifyInbound(sender, parsedEmail.headers ?? []);
+	const triage = classifyInbound(sender, parsedEmail.headers ?? [], {
+		mailbox: mailboxId, to: allRecipients, subject: parsedEmail.subject || "",
+		ownDomains: (env.DOMAINS || "").split(",").map((d) => d.trim()).filter(Boolean),
+	});
 	await stub.createEmail(triage.spam ? Folders.SPAM : Folders.INBOX, {
 		id: emailId, subject: parsedEmail.subject || "",
 		sender, recipient: allRecipients.join(", ") || mailboxId,

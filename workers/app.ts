@@ -80,11 +80,17 @@ app.use("*", async (c, next) => {
 			issuer,
 			audience: POLICY_AUD,
 		});
-		if (typeof payload.email !== "string" || !payload.email) {
+		// A person has an `email` claim. An Access service token (scripts, Claude) has none; its
+		// identity is `common_name` = the token's Client ID. MAILBOX_ACCESS must list that ID,
+		// else it gets no mailbox. Access itself only lets it in through a Service Auth policy.
+		const identity = typeof payload.email === "string" && payload.email
+			? payload.email
+			: typeof payload.common_name === "string" ? payload.common_name : "";
+		if (!identity) {
 			return c.text("Access token has no email claim", 403);
 		}
 		// Per-mailbox authorization uses this (see lib/access.ts and MAILBOX_ACCESS).
-		c.set("userEmail", payload.email.toLowerCase());
+		c.set("userEmail", identity.toLowerCase());
 	} catch (e) {
 		// Without this log a malformed TEAM_DOMAIN (e.g. missing "https://") makes
 		// new URL() throw and surfaces as "expired token", sending you debugging the
