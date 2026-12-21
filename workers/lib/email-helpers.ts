@@ -165,6 +165,22 @@ export function escapeHtml(text: string): string {
 }
 
 /**
+ * The mailbox signature from Settings, as the same block the compose screen adds
+ * (app/lib/utils.ts getSignatureBlock). Empty string when it is off or unreadable.
+ */
+export async function getSignatureBlock(env: Env, mailboxId: string): Promise<string> {
+	try {
+		const obj = await env.BUCKET.get(`mailboxes/${mailboxId}.json`);
+		const sig = obj ? (await obj.json<{ signature?: { enabled?: boolean; text?: string; html?: string } }>()).signature : undefined;
+		if (!sig?.enabled || !(sig.html || sig.text)) return "";
+		const content = sig.html || escapeHtml(sig.text ?? "").replace(/\n/g, "<br>");
+		return `<div style="border-top: 1px solid #ccc; margin-top: 16px; padding-top: 12px;">${content}</div>`;
+	} catch {
+		return "";
+	}
+}
+
+/**
  * Convert AI draft text to email HTML: paragraphs, **bold**, *italic* and lists
  * (see draft-format.ts). All text is escaped first.
  */

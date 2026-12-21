@@ -20,6 +20,7 @@ import {
 	getFullEmail,
 	getFullThread,
 	buildQuotedReplyBlock,
+	getSignatureBlock,
 	textToHtml,
 } from "./email-helpers";
 import { verifyDraft } from "./ai";
@@ -149,7 +150,7 @@ export async function toolDraftReply(
 		sender: original.sender || to,
 		body: original.body ?? undefined,
 	});
-	const bodyHtml = processedBody + quotedBlock;
+	const bodyHtml = processedBody + (await getSignatureBlock(env, mailboxId)) + quotedBlock;
 
 	await stub.createEmail(
 		Folders.DRAFT,
@@ -235,7 +236,7 @@ export async function toolDraftEmail(
 			sender: mailboxId.toLowerCase(),
 			recipient: (params.to || "").toLowerCase(),
 			date: new Date().toISOString(),
-			body: processedBody,
+			body: processedBody + (await getSignatureBlock(env, mailboxId)),
 			in_reply_to: params.in_reply_to || null,
 			email_references: null,
 			thread_id: resolvedThreadId,

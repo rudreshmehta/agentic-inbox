@@ -16,6 +16,7 @@ import type { EmailFull, EmailMetadata } from "../lib/schemas";
 import { verifyDraft, isPromptInjection, scanEmail, DEFAULT_INJECTION_MODEL } from "../lib/ai";
 import {
 	getMailboxStub,
+	getSignatureBlock,
 	stripHtmlToText,
 	textToHtml,
 } from "../lib/email-helpers";
@@ -75,6 +76,7 @@ Write like a real person. Short, direct, flowing prose. Get to the point. No HTM
   - A list ("- item" or "1. item", one per line) only when you list 3 or more separate items, such as steps or options.
 - Use formatting sparingly. Most short replies need none.
 - NO headers (#), NO horizontal rules (---), NO code blocks, NO tables.
+- The app adds the mailbox signature (name, title, contact details) below your text. End with a short closing only, such as "Thanks," or "Best regards,". Do NOT write a name, title, company or contact details at the end.
 - Links go inline in the text, not on separate lines.
 - Don't structure replies like a template or form letter. Just talk normally.
 
@@ -560,9 +562,9 @@ Based on the email content and thread context above, draft a reply using draft_r
 							date: new Date().toISOString(),
 						// verifyDraft may return plain text or HTML depending on its
 						// code path. Only wrap in textToHtml if it's plain text.
-						body: /<[a-z][\s\S]*>/i.test(sanitizedText)
+						body: (/<[a-z][\s\S]*>/i.test(sanitizedText)
 							? sanitizedText
-							: textToHtml(sanitizedText),
+							: textToHtml(sanitizedText)) + (await getSignatureBlock(env, emailData.mailboxId)),
 						in_reply_to: emailData.emailId,
 							email_references: null,
 							thread_id: emailData.threadId,
