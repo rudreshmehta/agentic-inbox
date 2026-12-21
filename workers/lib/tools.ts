@@ -20,8 +20,8 @@ import {
 	getFullEmail,
 	getFullThread,
 	buildQuotedReplyBlock,
-	getSignatureBlock,
-	textToHtml,
+	draftTextWithSignature,
+	getSignature,
 } from "./email-helpers";
 import { verifyDraft } from "./ai";
 import { Folders } from "../../shared/folders";
@@ -135,10 +135,10 @@ export async function toolDraftReply(
 		processedBody = sanitized;
 	}
 
-	// Convert plain text to HTML if needed
-	if (params.isPlainText) {
-		processedBody = textToHtml(processedBody);
-	}
+	// Plain text → HTML with the mailbox signature (a signature the model wrote is removed).
+	processedBody = params.isPlainText
+		? await draftTextWithSignature(env, mailboxId, processedBody)
+		: processedBody + (await getSignature(env, mailboxId)).block;
 
 	const draftId = crypto.randomUUID();
 
@@ -150,7 +150,7 @@ export async function toolDraftReply(
 		sender: original.sender || to,
 		body: original.body ?? undefined,
 	});
-	const bodyHtml = processedBody + (await getSignatureBlock(env, mailboxId)) + quotedBlock;
+	const bodyHtml = processedBody + quotedBlock;
 
 	await stub.createEmail(
 		Folders.DRAFT,
@@ -212,9 +212,10 @@ export async function toolDraftEmail(
 		processedBody = sanitized;
 	}
 
-	if (params.isPlainText) {
-		processedBody = textToHtml(processedBody);
-	}
+	// Plain text → HTML with the mailbox signature (a signature the model wrote is removed).
+	processedBody = params.isPlainText
+		? await draftTextWithSignature(env, mailboxId, processedBody)
+		: processedBody + (await getSignature(env, mailboxId)).block;
 
 	const draftId = crypto.randomUUID();
 
@@ -236,7 +237,7 @@ export async function toolDraftEmail(
 			sender: mailboxId.toLowerCase(),
 			recipient: (params.to || "").toLowerCase(),
 			date: new Date().toISOString(),
-			body: processedBody + (await getSignatureBlock(env, mailboxId)),
+			body: processedBody,
 			in_reply_to: params.in_reply_to || null,
 			email_references: null,
 			thread_id: resolvedThreadId,

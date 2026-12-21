@@ -20,8 +20,24 @@ function escape(text: string): string {
 
 function inline(text: string): string {
 	return escape(text)
-		.replace(/\*\*(?=\S)(.+?)(?<=\S)\*\*/g, "<strong>$1</strong>")
+		.replace(/\*\*(?=[^\s*])(.+?)(?<=[^\s*])\*\*/g, "<strong>$1</strong>")
 		.replace(/(^|[^\w*])\*(?=\S)([^*]+?)(?<=\S)\*(?![\w*])/g, "$1<em>$2</em>");
+}
+
+/**
+ * Remove trailing lines that repeat the mailbox signature (name, title, contact line).
+ * The app adds the signature block itself, so the model must not sign. Whole lines only,
+ * compared without case and punctuation; stops at the first line that is not a signature line.
+ */
+export function stripSignatureEcho(text: string, signatureLines: string[]): string {
+	// Keep "@" and dots inside words (addresses, domains); drop all other punctuation.
+	const norm = (s: string) =>
+		s.toLowerCase().replace(/\.(?![\p{L}\p{N}])/gu, " ").replace(/[^\p{L}\p{N}@.]+/gu, " ").trim();
+	const known = new Set(signatureLines.map(norm).filter(Boolean));
+	if (!known.size) return text;
+	const lines = text.replace(/\r\n?/g, "\n").trimEnd().split("\n");
+	while (lines.length && known.has(norm(lines[lines.length - 1]))) lines.pop();
+	return lines.join("\n").trimEnd();
 }
 
 export function formatDraftText(text: string): string {

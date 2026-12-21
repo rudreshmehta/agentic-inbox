@@ -15,10 +15,10 @@ import { z } from "zod";
 import type { EmailFull, EmailMetadata } from "../lib/schemas";
 import { verifyDraft, isPromptInjection, scanEmail, DEFAULT_INJECTION_MODEL } from "../lib/ai";
 import {
+	draftTextWithSignature,
 	getMailboxStub,
-	getSignatureBlock,
+	getSignature,
 	stripHtmlToText,
-	textToHtml,
 } from "../lib/email-helpers";
 import {
 	toolListEmails,
@@ -76,6 +76,7 @@ Write like a real person. Short, direct, flowing prose. Get to the point. No HTM
   - A list ("- item" or "1. item", one per line) only when you list 3 or more separate items, such as steps or options.
 - Use formatting sparingly. Most short replies need none.
 - NO headers (#), NO horizontal rules (---), NO code blocks, NO tables.
+- NEVER invent facts: bank or payment details, account numbers, prices, amounts, dates, order or tracking numbers, names, links. Use only facts that appear in the thread. If the reply needs a fact you do not have, write a clear placeholder in square brackets, such as [bank details] or [delivery date], for the operator to fill in.
 - The app adds the mailbox signature (name, title, contact details) below your text. End with a short closing only, such as "Thanks," or "Best regards,". Do NOT write a name, title, company or contact details at the end.
 - Links go inline in the text, not on separate lines.
 - Don't structure replies like a template or form letter. Just talk normally.
@@ -537,9 +538,25 @@ Based on the email content and thread context above, draft a reply using draft_r
 
 			// Check if draft_reply was called (saves to Drafts as side effect).
 			// If NOT, save the agent's text response as a draft directly.
-			const draftToolCalled = result.steps.some((step) =>
-				step.toolCalls.some((tc) => tc.toolName === "draft_reply"),
-			);
+			// What draft_reply actually did. AI SDK 7 turns a thrown tool error into a "tool-error"
+			// part and a returned { error } into a normal result, so a call alone proves nothing.
+			let draftToolCalled = false;
+			let draftSaved = false;
+			const draftErrors: string[] = [];
+			for (const part of result.steps.flatMap((step) => step.content)) {
+				if (part.type === "tool-error" && part.toolName === "draft_reply") {
+					draftToolCalled = true;
+					draftErrors.push(part.error instanceof Error ? part.error.message : String(part.error));
+				} else if (part.type === "tool-result" && part.toolName === "draft_reply") {
+					draftToolCalled = true;
+					const output = part.output as { status?: string; error?: string } | undefined;
+					if (output?.status === "draft_saved") draftSaved = true;
+					else if (output?.error) draftErrors.push(output.error);
+				}
+			}
+			if (draftToolCalled && !draftSaved) {
+				console.error("Auto-draft failed in draft_reply:", emailData.emailId, draftErrors.join("; ") || "no draft saved");
+			}
 
 			if (!draftToolCalled && result.text.trim()) {
 				// Model generated a draft inline as text -- verify with AI
@@ -560,11 +577,10 @@ Based on the email content and thread context above, draft a reply using draft_r
 							sender: emailData.mailboxId.toLowerCase(),
 							recipient: emailData.sender.toLowerCase(),
 							date: new Date().toISOString(),
-						// verifyDraft may return plain text or HTML depending on its
-						// code path. Only wrap in textToHtml if it's plain text.
-						body: (/<[a-z][\s\S]*>/i.test(sanitizedText)
-							? sanitizedText
-							: textToHtml(sanitizedText)) + (await getSignatureBlock(env, emailData.mailboxId)),
+						// verifyDraft may return plain text or HTML depending on its code path.
+						body: /<[a-z][\s\S]*>/i.test(sanitizedText)
+							? sanitizedText + (await getSignature(env, emailData.mailboxId)).block
+							: await draftTextWithSignature(env, emailData.mailboxId, sanitizedText),
 						in_reply_to: emailData.emailId,
 							email_references: null,
 							thread_id: emailData.threadId,
@@ -578,9 +594,11 @@ Based on the email content and thread context above, draft a reply using draft_r
 			// Persist the conversation into the agent's chat history
 			// If it called the tool, we just log a simple success message so the chat isn't cluttered
 			// with conversational slop.
-			const assistantText = draftToolCalled 
+			const assistantText = draftSaved
 				? `Created draft reply to ${emailData.sender}.`
-				: result.text;
+				: draftToolCalled
+					? `⚠️ Draft NOT created for ${emailData.sender}: ${draftErrors.join("; ") || "the draft tool saved nothing"}`
+					: result.text;
 
 			const newMessages = [
 				{
@@ -611,7 +629,9 @@ Based on the email content and thread context above, draft a reply using draft_r
 
 			await this.persistMessages([...this.messages, ...newMessages]);
 
-			return { status: "draft_generated", text: result.text };
+			return draftToolCalled && !draftSaved
+				? { status: "error", error: draftErrors.join("; ") || "draft_reply saved nothing" }
+				: { status: "draft_generated", text: result.text };
 		} catch (e) {
 			console.error("Auto-draft failed:", (e as Error).message);
 			return { status: "error", error: (e as Error).message };

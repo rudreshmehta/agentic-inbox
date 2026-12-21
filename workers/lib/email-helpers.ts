@@ -13,7 +13,7 @@ import type { EmailFull } from "./schemas";
 import { Folders } from "../../shared/folders";
 import type { Env } from "../types";
 import { formatQuotedDate } from "../../shared/dates";
-import { formatDraftText } from "./draft-format";
+import { formatDraftText, stripSignatureEcho } from "./draft-format";
 
 // ── DO Stub ────────────────────────────────────────────────────────
 
@@ -165,19 +165,31 @@ export function escapeHtml(text: string): string {
 }
 
 /**
- * The mailbox signature from Settings, as the same block the compose screen adds
- * (app/lib/utils.ts getSignatureBlock). Empty string when it is off or unreadable.
+ * The mailbox signature from Settings: `block` is the same HTML the compose screen adds
+ * (app/lib/utils.ts getSignatureBlock); `lines` are its text lines plus the From name,
+ * used to remove a signature the model wrote itself. Empty when off or unreadable.
  */
-export async function getSignatureBlock(env: Env, mailboxId: string): Promise<string> {
+export async function getSignature(env: Env, mailboxId: string): Promise<{ block: string; lines: string[] }> {
 	try {
 		const obj = await env.BUCKET.get(`mailboxes/${mailboxId}.json`);
-		const sig = obj ? (await obj.json<{ signature?: { enabled?: boolean; text?: string; html?: string } }>()).signature : undefined;
-		if (!sig?.enabled || !(sig.html || sig.text)) return "";
+		const settings = obj ? await obj.json<{ fromName?: string; signature?: { enabled?: boolean; text?: string; html?: string } }>() : undefined;
+		const sig = settings?.signature;
+		if (!sig?.enabled || !(sig.html || sig.text)) return { block: "", lines: [] };
 		const content = sig.html || escapeHtml(sig.text ?? "").replace(/\n/g, "<br>");
-		return `<div style="border-top: 1px solid #ccc; margin-top: 16px; padding-top: 12px;">${content}</div>`;
+		const text = sig.text || sig.html!.replace(/<br\s*\/?>|<\/p>/gi, "\n").replace(/<[^>]+>/g, "");
+		return {
+			block: `<div style="border-top: 1px solid #ccc; margin-top: 16px; padding-top: 12px;">${content}</div>`,
+			lines: [...text.split("\n"), settings?.fromName ?? ""],
+		};
 	} catch {
-		return "";
+		return { block: "", lines: [] };
 	}
+}
+
+/** AI draft text → email HTML with the mailbox signature, minus any signature the model wrote. */
+export async function draftTextWithSignature(env: Env, mailboxId: string, text: string): Promise<string> {
+	const sig = await getSignature(env, mailboxId);
+	return textToHtml(stripSignatureEcho(text, sig.lines)) + sig.block;
 }
 
 /**
