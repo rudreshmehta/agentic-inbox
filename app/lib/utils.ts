@@ -72,6 +72,16 @@ export function htmlToPlainText(html: string): string {
 }
 
 /**
+ * Give editor paragraphs an explicit bottom margin, so every mail client
+ * shows an empty line between them. Empty paragraphs keep their height.
+ */
+export function spaceParagraphs(html: string): string {
+	return html
+		.replace(/<p><\/p>/g, "<p><br></p>")
+		.replace(/<p>/g, '<p style="margin:0 0 1em">');
+}
+
+/**
  * Strip all HTML tags from a string.
  */
 export function stripHtml(html: string): string {

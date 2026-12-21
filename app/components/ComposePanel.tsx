@@ -6,6 +6,7 @@ import { Banner, Button, Input } from "@cloudflare/kumo";
 import { FloppyDiskIcon, PaperPlaneTiltIcon, XIcon } from "@phosphor-icons/react";
 import { useParams } from "react-router";
 import { useComposeForm } from "~/hooks/useComposeForm";
+import ComposeAttachments from "./ComposeAttachments";
 import RichTextEditor from "./RichTextEditor";
 
 export default function ComposePanel() {
@@ -27,6 +28,9 @@ export default function ComposePanel() {
 		setSubject,
 		body,
 		setBody,
+		attachments,
+		addAttachments,
+		removeAttachment,
 		error,
 		isSavingDraft,
 		isSending,
@@ -146,6 +150,7 @@ export default function ComposePanel() {
 							onChange={setBody}
 						/>
 					</div>
+					<ComposeAttachments files={attachments} onAdd={addAttachments} onRemove={removeAttachment} disabled={isSending} />
 				</div>
 
 				{/* Footer actions */}

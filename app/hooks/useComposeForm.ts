@@ -10,6 +10,7 @@ import {
 	formatComposeDate,
 	getSignatureBlock,
 	htmlToPlainText,
+	spaceParagraphs,
 	splitEmailList,
 	stripHtml,
 	toEmailListValue,
@@ -51,6 +52,18 @@ const EMPTY_FIELDS: ComposeFormFields = {
 	subject: "",
 	body: "",
 };
+
+/** Total size of attached files per email. Keeps the Worker within Free-plan CPU and Resend limits. */
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+
+function fileToBase64(file: File): Promise<string> {
+	return new Promise((resolve, reject) => {
+		const reader = new FileReader();
+		reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
+		reader.onerror = () => reject(reader.error ?? new Error(`Could not read ${file.name}`));
+		reader.readAsDataURL(file);
+	});
+}
 
 function getPrefixedSubject(subject: string, prefix: "Re" | "Fwd") {
 	const expectedPrefix = `${prefix}: `;
@@ -178,6 +191,7 @@ export function useComposeForm(mailboxId?: string, _folder?: string) {
 	const [showCcBcc, setShowCcBcc] = useState(false);
 	const [subject, setSubject] = useState("");
 	const [body, setBody] = useState("");
+	const [attachments, setAttachments] = useState<File[]>([]);
 	const [error, setError] = useState<string | null>(null);
 	const [isSavingDraft, setIsSavingDraft] = useState(false);
 	const [isSending, setIsSending] = useState(false);
@@ -207,7 +221,18 @@ export function useComposeForm(mailboxId?: string, _folder?: string) {
 		setShowCcBcc(initialFields.showCcBcc);
 		setSubject(initialFields.subject);
 		setBody(initialFields.body);
+		setAttachments([]);
 	}, [composeOptions, currentMailbox?.email, sigBlock]);
+
+	const addAttachments = (files: File[]) => {
+		const total = [...attachments, ...files].reduce((sum, f) => sum + f.size, 0);
+		if (total > MAX_ATTACHMENT_BYTES) {
+			toastManager.add({ title: "Attachments are too large. The limit is 10 MB per email.", variant: "error" });
+			return;
+		}
+		setAttachments((prev) => [...prev, ...files]);
+	};
+	const removeAttachment = (index: number) => setAttachments((prev) => prev.filter((_, i) => i !== index));
 
 	const handleSaveDraft = async () => {
 		if (!mailboxId || isSending) return; setIsSavingDraft(true); setError(null);
@@ -222,7 +247,7 @@ export function useComposeForm(mailboxId?: string, _folder?: string) {
 				thread_id: composeOptions.originalEmail?.thread_id || composeOptions.draftEmail?.thread_id || undefined,
 				draft_id: composeOptions.draftEmail?.id || undefined,
 			} });
-			toastManager.add({ title: "Draft saved!" });
+			toastManager.add({ title: attachments.length ? "Draft saved. Attachments are not saved in drafts." : "Draft saved!" });
 		}
 		catch (err: unknown) {
 			const message = (err instanceof Error ? err.message : null) || "Failed to save draft.";
@@ -240,14 +265,24 @@ export function useComposeForm(mailboxId?: string, _folder?: string) {
 		const ccRecipients = splitEmailList(cc); const bccRecipients = splitEmailList(bcc);
 		const fromName = currentMailbox.settings?.fromName || currentMailbox.name;
 		const from = fromName && fromName !== currentMailbox.email ? { email: currentMailbox.email, name: fromName } : currentMailbox.email;
+		let encoded: { filename: string; type: string; disposition: "attachment"; content: string }[];
+		try {
+			encoded = await Promise.all(attachments.map(async (f) => ({
+				filename: f.name,
+				type: f.type || "application/octet-stream",
+				disposition: "attachment" as const,
+				content: await fileToBase64(f),
+			})));
+		} catch (err: unknown) { setError((err instanceof Error ? err.message : null) || "Could not read an attachment."); return; }
 		const emailData = {
 			to: toEmailListValue(toRecipients),
 			cc: toEmailListValue(ccRecipients),
 			bcc: toEmailListValue(bccRecipients),
 			from,
 			subject,
-			html: body,
+			html: spaceParagraphs(body),
 			text: htmlToPlainText(body),
+			...(encoded.length ? { attachments: encoded } : {}),
 		};
 		const draftId = composeOptions.draftEmail?.id; const mode = composeOptions.mode; const originalId = composeOptions.originalEmail?.id || composeOptions.draftEmail?.in_reply_to;
 		setIsSending(true); toastManager.add({ title: "Sending email..." });
@@ -262,5 +297,5 @@ export function useComposeForm(mailboxId?: string, _folder?: string) {
 		finally { setIsSending(false); }
 	};
 
-	return { to, setTo, cc, setCc, bcc, setBcc, showCcBcc, setShowCcBcc, subject, setSubject, body, setBody, error, setError, isSavingDraft, isSending, formTitle, handleSaveDraft, handleSend, closeCompose, closePanel };
+	return { to, setTo, cc, setCc, bcc, setBcc, showCcBcc, setShowCcBcc, subject, setSubject, body, setBody, attachments, addAttachments, removeAttachment, error, setError, isSavingDraft, isSending, formTitle, handleSaveDraft, handleSend, closeCompose, closePanel };
 }

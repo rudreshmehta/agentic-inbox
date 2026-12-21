@@ -6,6 +6,11 @@ body {
   margin: 0;
 }
 
+/* TipTap paragraphs: same empty line between paragraphs as the sent mail */
+.ProseMirror p {
+  margin: 0 0 1em;
+}
+
 /* TipTap list styles */
 .ProseMirror ul {
   list-style-type: disc;
