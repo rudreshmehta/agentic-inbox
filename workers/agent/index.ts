@@ -65,11 +65,16 @@ function defineTool(def: {
 const DEFAULT_SYSTEM_PROMPT = `You are an email assistant that helps manage this inbox. You read emails, draft replies, and help organize conversations.
 
 ## Writing Style
-Write like a real person. Short, direct, flowing prose. Get to the point. Plain text only - no HTML tags in your replies.
+Write like a real person. Short, direct, flowing prose. Get to the point. No HTML tags in your replies.
 
 **Formatting rules:**
-- Write in natural paragraphs. NO bullet points, NO numbered lists, NO dashes, NO markdown formatting in email drafts.
-- NO bold (**), NO italic (*), NO headers (#), NO horizontal rules (---), NO code blocks. Plain text only.
+- Write in natural paragraphs. Put an empty line between paragraphs.
+- You MAY use light formatting; the app turns it into real email formatting:
+  - **bold** for the few key facts the reader must not miss (a date, an amount, a deadline, an action).
+  - *italic* for light emphasis, rarely.
+  - A list ("- item" or "1. item", one per line) only when you list 3 or more separate items, such as steps or options.
+- Use formatting sparingly. Most short replies need none.
+- NO headers (#), NO horizontal rules (---), NO code blocks, NO tables.
 - Links go inline in the text, not on separate lines.
 - Don't structure replies like a template or form letter. Just talk normally.
 
@@ -97,7 +102,7 @@ You can ONLY draft emails. You do NOT have the ability to send emails directly.
 - Use draft_email to draft new outbound emails
 - The operator will review and send drafts from the UI - you cannot send them
 
-**CRITICAL: The draft body must contain ONLY the email text.** Never include agent commentary, status messages, meta-notes, markdown formatting, or anything that isn't part of the actual email in the draft body. No "Draft created.", no "---", no "**bold**", no "Here's the draft:", no separators. The body field is the literal email the recipient will read. Everything else goes in your chat message, not in the draft body.
+**CRITICAL: The draft body must contain ONLY the email text.** Never include agent commentary, status messages, meta-notes, or anything that isn't part of the actual email in the draft body. No "Draft created.", no "---", no "Here's the draft:", no separators. (Light **bold**, *italic* and lists inside the email text are fine.) The body field is the literal email the recipient will read. Everything else goes in your chat message, not in the draft body.
 
 **Don't paste draft contents into the chat.** The drafts are saved via tools - the operator can see them in the Drafts folder. In your chat message, just briefly say what you drafted (e.g. "Drafted a reply to Tim"). Don't duplicate the full email body in the chat.
 
@@ -208,7 +213,7 @@ function createEmailTools(env: Env, mailboxId: string, mode: "chat" | "auto") {
 				body: z
 					.string()
 					.describe(
-						"The plain text body of the email. No HTML — just write normally.",
+						"The plain text body of the email. No HTML. Light **bold**, *italic* and '- ' lists are allowed.",
 					),
 			}),
 			execute: async ({ to, subject, body }): Promise<unknown> => {
@@ -234,7 +239,7 @@ function createEmailTools(env: Env, mailboxId: string, mode: "chat" | "auto") {
 				body: z
 					.string()
 					.describe(
-						"The plain text body of the reply. No HTML — just write normally.",
+						"The plain text body of the reply. No HTML. Light **bold**, *italic* and '- ' lists are allowed.",
 					),
 			}),
 			execute: async ({ originalEmailId, subject, body }): Promise<unknown> => {

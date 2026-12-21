@@ -12,7 +12,7 @@ import {
 } from "@cloudflare/kumo";
 import { WarningIcon } from "@phosphor-icons/react";
 import { MutationCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { forwardRef, useState } from "react";
+import { forwardRef, useEffect, useState } from "react";
 import {
 	isRouteErrorResponse,
 	Links,
@@ -88,6 +88,13 @@ export function Layout({ children }: { children: React.ReactNode }) {
 					sizes="48x48 32x32 16x16"
 				/>
 				<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+				{/* PWA. use-credentials: Cloudflare Access must see its cookie on the manifest fetch. */}
+				<link rel="manifest" href="/manifest.webmanifest" crossOrigin="use-credentials" />
+				<link rel="apple-touch-icon" href="/pwa/apple-touch-icon.png" />
+				<meta name="theme-color" content="#2563eb" />
+				<meta name="apple-mobile-web-app-capable" content="yes" />
+				<meta name="mobile-web-app-capable" content="yes" />
+				<meta name="apple-mobile-web-app-title" content="Ovalis Mail" />
 				<title>Agentic Inbox</title>
 				<Meta />
 				<Links />
@@ -113,6 +120,9 @@ export default function App() {
 	// Use useState to ensure each SSR request gets a fresh client while the
 	// browser reuses the same singleton across navigations.
 	const [queryClient] = useState(getQueryClient);
+	useEffect(() => {
+		navigator.serviceWorker?.register("/sw.js").catch(() => {});
+	}, []);
 	return (
 		<QueryClientProvider client={queryClient}>
 			<LinkProvider component={KumoLink}>

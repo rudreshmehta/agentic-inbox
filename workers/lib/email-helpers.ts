@@ -13,6 +13,7 @@ import type { EmailFull } from "./schemas";
 import { Folders } from "../../shared/folders";
 import type { Env } from "../types";
 import { formatQuotedDate } from "../../shared/dates";
+import { formatDraftText } from "./draft-format";
 
 // ── DO Stub ────────────────────────────────────────────────────────
 
@@ -164,14 +165,11 @@ export function escapeHtml(text: string): string {
 }
 
 /**
- * Convert plain text to a simple HTML block with preserved whitespace.
- * Uses both `white-space:pre-wrap` (modern clients) and `<br>` tags
- * (clients that strip inline styles, e.g. Outlook) as a belt-and-suspenders approach.
+ * Convert AI draft text to email HTML: paragraphs, **bold**, *italic* and lists
+ * (see draft-format.ts). All text is escaped first.
  */
 export function textToHtml(text: string): string {
-	if (!text) return "";
-	const escaped = escapeHtml(text).replace(/\n/g, "<br>");
-	return `<div style="white-space:pre-wrap">${escaped}</div>`;
+	return formatDraftText(text);
 }
 
 /**
