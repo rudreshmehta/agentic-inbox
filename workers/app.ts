@@ -108,6 +108,12 @@ app.use("*", async (c, next) => {
 	return next();
 });
 
+// Login window (public/sw.js, SessionBanner). Access runs the login first, so a visitor who gets
+// here is signed in: close the window, or open the app if the browser does not allow that.
+app.get("/signin", (c) =>
+	c.html('<!doctype html><title>Signed in</title><p>Signed in.</p><script>window.close(); setTimeout(() => location.replace("/"), 500);</script>'),
+);
+
 // Mount the API routes
 app.route("/", apiApp);
 

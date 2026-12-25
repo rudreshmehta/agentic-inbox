@@ -22,6 +22,7 @@ import {
 	Scripts,
 	ScrollRestoration,
 } from "react-router";
+import SessionBanner from "~/components/SessionBanner";
 import { ApiError } from "~/services/api";
 import "./index.css";
 
@@ -128,6 +129,7 @@ export default function App() {
 			<LinkProvider component={KumoLink}>
 				<TooltipProvider>
 					<Toasty>
+						<SessionBanner />
 						<Outlet />
 					</Toasty>
 				</TooltipProvider>

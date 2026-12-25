@@ -6,6 +6,9 @@ import type { Email, Folder, Mailbox } from "~/types";
 
 const REQUEST_TIMEOUT_MS = 30_000;
 
+/** Window event: the Access session has ended. SessionBanner listens. */
+export const SESSION_ENDED = "session-ended";
+
 export class ApiError extends Error {
 	status: number;
 	body: Record<string, unknown>;
@@ -34,11 +37,18 @@ async function request<T>(
 		const res = await fetch(url, {
 			...options,
 			signal,
+			// The API never redirects. A redirect is Cloudflare Access: the session has ended.
+			redirect: "manual",
 			headers: {
 				"Content-Type": "application/json",
 				...(options.headers as Record<string, string>),
 			},
 		});
+
+		if (res.type === "opaqueredirect") {
+			window.dispatchEvent(new Event(SESSION_ENDED));
+			throw new ApiError(401, { error: "Session ended. Sign in again." });
+		}
 
 		if (!res.ok) {
 			const body = await res.json().catch(() => ({}));

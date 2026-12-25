@@ -2,7 +2,8 @@
 // Licensed under the Apache 2.0 license found in the LICENSE file or at:
 //     https://opensource.org/licenses/Apache-2.0
 
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useState } from "react";
+import { useParams } from "react-router";
 import ComposePanel from "~/components/ComposePanel";
 import EmailPanel from "~/components/EmailPanel";
 
@@ -17,7 +18,12 @@ export default function MailboxSplitView({
 	isComposing,
 	children,
 }: MailboxSplitViewProps) {
-	const isPanelOpen = selectedEmailId !== null || isComposing;
+	const { mailboxId } = useParams<{ mailboxId: string }>();
+	// The routes close the panel in an effect, so the first render after a mailbox switch still has
+	// the old mailbox's selection. Do not show it: it would load that mail from the new mailbox (404).
+	const [panelMailboxId, setPanelMailboxId] = useState<string>();
+	useEffect(() => setPanelMailboxId(mailboxId), [mailboxId]);
+	const isPanelOpen = panelMailboxId === mailboxId && (selectedEmailId !== null || isComposing);
 
 	return (
 		<div className="flex h-full">
