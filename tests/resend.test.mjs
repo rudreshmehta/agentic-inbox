@@ -135,9 +135,18 @@ test("Resend sender and webhook", { timeout: 60_000 }, async (t) => {
 	});
 
 	await t.test("webhook: email.sent for unknown email_id → 503 so Svix retries", async () => {
-		const payload = JSON.stringify({ type: "email.sent", created_at: "", data: { email_id: "nope", message_id: "<x@y>" } });
+		const payload = JSON.stringify({ type: "email.sent", created_at: new Date().toISOString(), data: { email_id: "nope", message_id: "<x@y>" } });
 		const headers = sign("msg_3", payload);
 		assert.equal((await post("/api/webhooks/resend", payload, headers)).status, 503);
 		assert.equal((await post("/api/webhooks/resend", payload, headers)).status, 503); // not swallowed as duplicate
+	});
+
+	await t.test("webhook: old email.sent for unknown email_id → 200, so Resend does not disable the endpoint", async () => {
+		const old = new Date(Date.now() - 11 * 60_000).toISOString();
+		for (const [i, created_at] of [old, ""].entries()) {
+			const payload = JSON.stringify({ type: "email.sent", created_at, data: { email_id: "nope", message_id: "<x@y>" } });
+			const r = await post("/api/webhooks/resend", payload, sign("msg_old_" + i, payload));
+			assert.deepEqual(r, { status: 200, text: "ignored, unknown email_id" });
+		}
 	});
 });

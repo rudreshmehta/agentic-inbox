@@ -37,6 +37,9 @@ const STATUS: Record<string, string> = {
 	"email.failed": "failed",
 };
 
+/** How long an email.sent without a D1 row may still be our own send whose insert is late. */
+const RACE_WINDOW_MS = 10 * 60_000;
+
 export async function handleResendWebhook(c: Context<{ Bindings: Env }>) {
 	const raw = await c.req.text();
 	let event: ResendEvent;
@@ -67,7 +70,9 @@ export async function handleResendWebhook(c: Context<{ Bindings: Env }>) {
 		.bind(event.data.email_id)
 		.first<{ mailbox_id: string; email_id: string }>();
 	if (!row && event.type === "email.sent") {
-		// Webhook beat our own D1 insert (or the send came from outside this app). Let Svix retry.
+		// Young event: the webhook beat our own D1 insert, let Svix retry. Older (or undated): the
+		// send came from outside this app. Accept it, because Resend disables an endpoint that keeps failing.
+		if (!(Date.now() - Date.parse(event.created_at) < RACE_WINDOW_MS)) return c.text("ignored, unknown email_id", 200);
 		await db.prepare(`DELETE FROM webhook_events WHERE svix_id = ?1`).bind(c.req.header("svix-id")).run();
 		return c.text("unknown email_id, retry later", 503);
 	}
